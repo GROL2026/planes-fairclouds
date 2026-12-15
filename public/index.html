@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Planes · Fairclouds</title>
+  <meta name="description" content="Know when interesting aircraft are overhead and in view. Military, government, foreign, and large planes.">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✈</text></svg>">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo">✈</span>
+      <div>
+        <h1>planes.fairclouds.com</h1>
+        <p class="tagline">Interesting aircraft overhead & in view</p>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="locate-btn" class="btn primary">Use my location</button>
+      <button id="notify-btn" class="btn">Enable alerts</button>
+      <label class="toggle">
+        <input type="checkbox" id="auto-refresh" checked>
+        Auto-refresh (3 min)
+      </label>
+    </div>
+  </header>
+
+  <main>
+    <aside class="sidebar">
+      <section class="filters">
+        <h2>Interesting filters</h2>
+        <label><input type="checkbox" id="filter-military" checked> Military</label>
+        <label><input type="checkbox" id="filter-government" checked> Government</label>
+        <label><input type="checkbox" id="filter-foreign" checked> Foreign</label>
+        <label><input type="checkbox" id="filter-large" checked> Large / Heavy</label>
+        <div class="slider-group">
+          <label>Max distance: <span id="dist-val">25</span> km</label>
+          <input type="range" id="max-distance" min="5" max="80" value="25">
+        </div>
+        <div class="slider-group">
+          <label>Min elevation: <span id="elev-val">20</span>°</label>
+          <input type="range" id="min-elevation" min="5" max="60" value="20">
+        </div>
+      </section>
+
+      <section class="status">
+        <div id="location-status">Location not set</div>
+        <div id="last-update">Never updated</div>
+        <div id="stats">—</div>
+      </section>
+
+      <section id="alerts-list" class="alerts-list">
+        <h2>Currently in view</h2>
+        <div id="alerts-container"><p class="empty">No interesting aircraft in view right now.</p></div>
+      </section>
+    </aside>
+
+    <div id="map" class="map"></div>
+  </main>
+
+  <footer>
+    Data: OpenSky Network (non-commercial) + adsb.lol · Personal use · planes.fairclouds.com
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
