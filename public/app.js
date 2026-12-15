@@ -7,11 +7,14 @@ const REFRESH_MS = 180000;
 const REALERT_MS = 30 * 60 * 1000;
 const FT_TO_M = 0.3048;
 
-let map, userMarker, aircraftLayer;
+let map, userMarker, aircraftLayer, nearbyLayer;
 let userLat = null, userLon = null;
 let homeCode = "US";
 let refreshTimer = null;
 let loading = false;
+let lastUpdateTs = null;
+let lastError = null;
+let refreshDueAt = null;
 let lastAircraft = [];
 const lastAlerted = new Map();
 
@@ -66,6 +69,7 @@ function initMap() {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     maxZoom: 18
   }).addTo(map);
+  nearbyLayer = L.layerGroup().addTo(map);
   aircraftLayer = L.layerGroup().addTo(map);
 }
 
@@ -147,23 +151,44 @@ function applyFilters() {
   const maxDist = parseFloat($("max-distance").value);
   const minElev = parseFloat($("min-elevation").value);
   const f = currentFilters();
-  const interesting = lastAircraft
-    .map(ac => {
-      const reasons = isInteresting(ac, f);
-      if (!reasons) return null;
-      const dist = haversine(userLat, userLon, ac.lat, ac.lon);
-      const elev = elevationAngle(ac.altM, dist);
-      if (dist > maxDist || elev < minElev) return null;
-      return { ...ac, reasons, dist, elev };
-    })
-    .filter(Boolean)
-    .sort((a, b) => a.dist - b.dist);
-  renderAircraft(interesting);
-  $("stats").textContent = `${lastAircraft.length} nearby · ${interesting.length} interesting in view`;
+  const all = lastAircraft.map(ac => {
+    const dist = haversine(userLat, userLon, ac.lat, ac.lon);
+    const elev = elevationAngle(ac.altM, dist);
+    return { ...ac, dist, elev, reasons: isInteresting(ac, f), inView: dist <= maxDist && elev >= minElev };
+  });
+  const interesting = all.filter(a => a.reasons && a.inView).sort((a, b) => a.dist - b.dist);
+  const others = all.filter(a => !(a.reasons && a.inView));
+  const inViewCount = all.filter(a => a.inView).length;
+  const miss = all.filter(a => a.reasons && !a.inView).sort((a, b) => a.dist - b.dist)[0];
+
+  renderAircraft(interesting, others);
+  $("stats").textContent = `${all.length} aircraft in range \u00b7 ${inViewCount} in view \u00b7 ${interesting.length} interesting`;
+
+  let note = "";
+  if (!all.length) {
+    note = "No aircraft reported in range. Coverage can be thin here.";
+  } else if (!interesting.length && miss) {
+    const why = miss.dist > maxDist && miss.elev < minElev ? "too far and too low"
+      : miss.dist > maxDist ? "too far" : "too low";
+    note = `Closest interesting, not visible: ${miss.callsign || miss.reg || miss.hex} \u00b7 ${miss.dist.toFixed(0)} km \u00b7 ${miss.elev.toFixed(0)}\u00b0 (${why})`;
+  } else if (!interesting.length) {
+    note = "Nothing interesting in range right now.";
+  }
+  $("near-miss").textContent = note;
 }
 
-function renderAircraft(interesting) {
+function renderAircraft(interesting, others = []) {
   aircraftLayer.clearLayers();
+  nearbyLayer.clearLayers();
+
+  // Faint dots: every other aircraft the app can see (not interesting, or not visible).
+  others.forEach(ac => {
+    const name = ac.callsign || ac.reg || ac.hex;
+    L.circleMarker([ac.lat, ac.lon], {
+      radius: 3, color: "#94a3b8", weight: 1, opacity: 0.7, fillColor: "#94a3b8", fillOpacity: 0.45
+    }).bindTooltip(`${esc(name)}${ac.type ? " \u00b7 " + esc(ac.type) : ""} \u00b7 ${Math.round(ac.altM)} m`).addTo(nearbyLayer);
+  });
+
   const container = $("alerts-container");
   container.innerHTML = "";
 
@@ -219,18 +244,49 @@ function renderAircraft(interesting) {
 async function refresh() {
   if (userLat == null || loading) return;
   loading = true;
-  $("last-update").textContent = "Updating…";
+  updateAgeLabel();
   try {
     lastAircraft = await fetchAircraft(userLat, userLon);
     applyFilters();
-    $("last-update").textContent = `Updated ${new Date().toLocaleTimeString()}`;
+    lastUpdateTs = Date.now();
+    lastError = null;
+    const el = $("last-update");
+    el.classList.remove("pulse");
+    void el.offsetWidth; // restart the flash animation
+    el.classList.add("pulse");
   } catch (e) {
     console.error(e);
-    $("last-update").textContent = "Update failed: " + e.message;
+    lastError = e.message;
   } finally {
     loading = false;
+    updateAgeLabel();
   }
 }
+
+function fmtAge(sec) {
+  if (sec < 60) return `${sec} s`;
+  return `${Math.floor(sec / 60)} min ${sec % 60} s`;
+}
+
+// Ticks every second so you can see the app is alive and when the next fetch is due.
+function updateAgeLabel() {
+  const el = $("last-update");
+  if (loading) { el.textContent = "Updating\u2026"; return; }
+  if (lastUpdateTs == null) {
+    el.textContent = lastError ? "Update failed: " + lastError : (userLat == null ? "Never updated" : "Waiting for first update\u2026");
+    el.classList.toggle("stale", !!lastError);
+    return;
+  }
+  const age = Math.round((Date.now() - lastUpdateTs) / 1000);
+  let t = `Updated ${fmtAge(age)} ago`;
+  if ($("auto-refresh").checked && refreshDueAt) {
+    t += ` \u00b7 next in ${fmtAge(Math.max(0, Math.round((refreshDueAt - Date.now()) / 1000)))}`;
+  }
+  if (lastError) t += ` \u00b7 last try failed: ${lastError}`;
+  el.textContent = t;
+  el.classList.toggle("stale", !!lastError || age > (REFRESH_MS / 1000) * 2);
+}
+setInterval(updateAgeLabel, 1000);
 
 function parseCoords(raw) {
   const s = raw.trim().replace(/°/g, "");
@@ -272,6 +328,9 @@ function setLocation(lat, lon, label = "Current location") {
   map.setView([lat, lon], 9);
   $("location-status").textContent = `${label}: ${lat.toFixed(3)}, ${lon.toFixed(3)}`;
   lastAircraft = [];
+  lastUpdateTs = null;
+  lastError = null;
+  $("near-miss").textContent = "";
   refresh();
   scheduleRefresh();
 }
@@ -304,9 +363,12 @@ $("place-form").onsubmit = async (event) => {
 function scheduleRefresh() {
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer = null;
+  refreshDueAt = null;
   if ($("auto-refresh").checked && userLat != null) {
-    refreshTimer = setInterval(refresh, REFRESH_MS);
+    refreshDueAt = Date.now() + REFRESH_MS;
+    refreshTimer = setInterval(() => { refreshDueAt = Date.now() + REFRESH_MS; refresh(); }, REFRESH_MS);
   }
+  updateAgeLabel();
 }
 
 $("locate-btn").onclick = () => {

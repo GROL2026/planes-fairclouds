@@ -81,6 +81,14 @@ input[type="range"] { width: 100%; }
 .status { font-size: 0.85rem; color: var(--muted); }
 .status div { margin: 0.25rem 0; }
 #location-status { color: var(--accent); font-weight: 500; }
+#last-update { border-radius: 4px; padding: 0.1rem 0.3rem; margin-left: -0.3rem; }
+#last-update.stale { color: var(--danger); }
+#last-update.pulse { animation: flash 1.2s ease-out; }
+@keyframes flash { from { background: rgba(74, 222, 128, 0.5); } to { background: transparent; } }
+#stats { color: var(--text); font-weight: 500; }
+#near-miss { color: var(--muted); font-size: 0.8rem; }
+.legend { font-size: 0.75rem; color: var(--muted); margin-top: 0.5rem; }
+.legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; opacity: 0.7; margin-right: 0.25rem; }
 
 .alerts-list { flex: 1; }
 #alerts-container { display: flex; flex-direction: column; gap: 0.6rem; }
