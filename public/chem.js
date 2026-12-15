@@ -92,7 +92,7 @@
     <div class="route">Payload: ${esc(ac.payload)}<br><span class="dim">Dispersal Corridor ${esc(ac.corridor)} · Clearance: CLASSIFIED (Level 9)</span></div>
     <div class="meta">Registry: United States (allegedly) · ${num(ac.altFt)} ft (${num(ac.altM)} m) · ${num(ac.gs)} kt (${num(ac.gs * 1.852)} km/h)</div>
     <div class="meta">Heading ${Math.round(ac.track)}° · level · squawk ${esc(ac.squawk)} · nozzles open</div>
-    <div class="meta">${(dist * 0.621371).toFixed(1)} mi (${dist.toFixed(1)} km) away · ${elev.toFixed(0)}° above horizon · SATIRE, NOT REAL</div>
+    <div class="meta">${(dist * 0.621371).toFixed(1)} mi (${dist.toFixed(1)} km) away · ${elev.toFixed(0)}° above horizon</div>
     <div class="why">${ac.reasons.map(r => `<span>${esc(r)}</span>`).join("")}</div>`;
   };
 
