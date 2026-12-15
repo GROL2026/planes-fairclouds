@@ -103,6 +103,20 @@ input[type="range"] { width: 100%; }
 .alert-card .type { color: var(--muted); font-weight: 400; margin-left: 0.3rem; }
 .alert-card .title { font-weight: 600; color: var(--accent); }
 .alert-card .meta { color: var(--muted); font-size: 0.8rem; margin-top: 0.3rem; }
+.alert-card .model { margin-top: 0.3rem; font-weight: 500; }
+.alert-card .owner { color: var(--muted); font-size: 0.8rem; }
+.alert-card .route { margin-top: 0.3rem; font-size: 0.85rem; color: var(--text); }
+.dim { color: var(--muted); font-size: 0.78rem; }
+.warn { color: #fbbf24; }
+.popup-box { font-size: 0.85rem; line-height: 1.35; min-width: 240px; }
+.popup-box .title { font-weight: 600; font-size: 1rem; }
+.popup-box .type { font-weight: 400; color: #555; margin-left: 0.3rem; }
+.popup-box .model { font-weight: 500; margin-top: 0.15rem; }
+.popup-box .owner, .popup-box .meta, .popup-box .dim { color: #475569; font-size: 0.8rem; }
+.popup-box .route { margin-top: 0.25rem; }
+.popup-box .warn { color: #b45309; }
+.popup-box .why { margin-top: 0.3rem; }
+.popup-box .why span { display: inline-block; background: #e2e8f0; padding: 0.05rem 0.4rem; border-radius: 4px; margin-right: 0.3rem; font-size: 0.72rem; }
 .alert-card .why { margin-top: 0.4rem; font-size: 0.75rem; }
 .why span { display: inline-block; background: var(--surface2); padding: 0.1rem 0.4rem; border-radius: 4px; margin-right: 0.3rem; }
 .plane-icon { background: none; border: none; color: #0f172a; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
