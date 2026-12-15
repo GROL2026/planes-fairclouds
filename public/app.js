@@ -1,15 +1,13 @@
 // planes.fairclouds.com - interesting aircraft overhead
 // Data: adsb.lol, read through a small Cloudflare Worker that adds CORS.
 
-const API = "https://planes-api.wayne-a-harris.workers.dev/point";
-const FETCH_RADIUS_NM = 50; // about 92 km, covers the 80 km slider maximum
 const REFRESH_MS = 180000;
-const REALERT_MS = 30 * 60 * 1000;
-const FT_TO_M = 0.3048;
 
 let map, userMarker, aircraftLayer, nearbyLayer;
 let userLat = null, userLon = null;
 let homeCode = "US";
+{ const l = PlanesRules.loadLoc(); if (l && l.home) homeCode = l.home; }
+let S = PlanesRules.load();    // what counts as interesting (edited on settings.html)
 let refreshTimer = null;
 let loading = false;
 let lastUpdateTs = null;
@@ -26,48 +24,6 @@ let dots = [];                // gray dots currently drawn
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-// Major ICAO 24-bit address blocks -> country (lets us flag foreign aircraft).
-const HEX_BLOCKS = [
-  [0x0D0000, 0x0D7FFF, "MX"], [0x100000, 0x1FFFFF, "RU"], [0x300000, 0x33FFFF, "IT"],
-  [0x340000, 0x37FFFF, "ES"], [0x380000, 0x3BFFFF, "FR"], [0x3C0000, 0x3FFFFF, "DE"],
-  [0x400000, 0x43FFFF, "GB"], [0x440000, 0x447FFF, "AT"], [0x448000, 0x44FFFF, "BE"],
-  [0x458000, 0x45FFFF, "DK"], [0x460000, 0x467FFF, "FI"], [0x468000, 0x46FFFF, "GR"],
-  [0x478000, 0x47FFFF, "NO"], [0x480000, 0x487FFF, "NL"], [0x488000, 0x48FFFF, "PL"],
-  [0x490000, 0x497FFF, "PT"], [0x4A0000, 0x4A7FFF, "SE"], [0x4B0000, 0x4B7FFF, "CH"],
-  [0x4B8000, 0x4BFFFF, "TR"], [0x4CA000, 0x4CAFFF, "IE"], [0x710000, 0x717FFF, "SA"],
-  [0x718000, 0x71FFFF, "KR"], [0x738000, 0x73FFFF, "IL"], [0x768000, 0x76FFFF, "SG"],
-  [0x780000, 0x7BFFFF, "CN"], [0x7C0000, 0x7FFFFF, "AU"], [0x800000, 0x83FFFF, "IN"],
-  [0x840000, 0x87FFFF, "JP"], [0x896000, 0x896FFF, "AE"], [0xA00000, 0xAFFFFF, "US"],
-  [0xC00000, 0xC3FFFF, "CA"], [0xC80000, 0xC87FFF, "NZ"], [0xE00000, 0xE3FFFF, "AR"],
-  [0xE40000, 0xE7FFFF, "BR"]
-];
-const COUNTRY_NAMES = {
-  US: "United States", CA: "Canada", MX: "Mexico", GB: "United Kingdom", DE: "Germany", FR: "France",
-  IT: "Italy", ES: "Spain", NL: "Netherlands", BE: "Belgium", AT: "Austria", CH: "Switzerland",
-  SE: "Sweden", NO: "Norway", DK: "Denmark", FI: "Finland", IE: "Ireland", PT: "Portugal",
-  PL: "Poland", GR: "Greece", TR: "Turkey", RU: "Russia", CN: "China", JP: "Japan", KR: "South Korea",
-  IN: "India", AU: "Australia", NZ: "New Zealand", BR: "Brazil", AR: "Argentina", IL: "Israel",
-  SA: "Saudi Arabia", AE: "UAE", SG: "Singapore"
-};
-
-function countryFromHex(hex) {
-  const n = parseInt(hex, 16);
-  if (!Number.isFinite(n)) return null;
-  const b = HEX_BLOCKS.find(([lo, hi]) => n >= lo && n <= hi);
-  return b ? b[2] : null;
-}
-
-// Big jets that adsb.lol may list as category A3 but that people mean by "large".
-const BIG_TYPES = new Set([
-  "A388", "A380", "B741", "B742", "B743", "B744", "B748", "B772", "B77L", "B77W", "B773",
-  "B788", "B789", "B78X", "A332", "A333", "A338", "A339", "A342", "A343", "A345", "A346",
-  "A358", "A359", "A35K", "A310", "B762", "B763", "B764", "MD11", "IL96", "A124", "A225",
-  "C5M", "C5", "C17", "B52", "B1", "B2", "K35R", "KC10", "KC46", "E3CF", "E6", "B703", "C135"
-]);
-
-const MIL_CALLSIGN = /^(RCH|REACH|CNV|PAT|SAM|EXEC|DUKE|NAVY|ARMY|HKY|TOPCAT|VIPER|IRON|BOLT|MOOSE)\d/;
-const GOV_CALLSIGN = /^(SAM|EXEC|PAT|NASA|CBP|CGNR)\d/;
-
 function initMap() {
   map = L.map("map").setView([39.8, -98.5], 4);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -76,57 +32,6 @@ function initMap() {
   }).addTo(map);
   nearbyLayer = L.layerGroup().addTo(map);
   aircraftLayer = L.layerGroup().addTo(map);
-}
-
-function haversine(lat1, lon1, lat2, lon2) {
-  const R = 6371;
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a = Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-// Angle above the horizon. Earth curvature drops distant aircraft below the
-// straight line, so the drop is subtracted (standard 4/3 earth radius for refraction).
-function elevationAngle(altMeters, distKm) {
-  if (distKm < 0.1) return 90;
-  const d = distKm * 1000;
-  const drop = (d * d) / (2 * 6371000 * (4 / 3));
-  return Math.atan2(altMeters - drop, d) * 180 / Math.PI;
-}
-
-function categoryName(cat) {
-  const names = {
-    A1: "Light", A2: "Small", A3: "Large", A4: "High-vortex large", A5: "Heavy",
-    A6: "High performance", A7: "Rotorcraft", B1: "Glider", B2: "Balloon", B4: "Ultralight", B6: "Drone"
-  };
-  return names[cat] || "Unknown";
-}
-
-function normalize(a) {
-  const altFt = typeof a.alt_geom === "number" ? a.alt_geom : (typeof a.alt_baro === "number" ? a.alt_baro : 0);
-  const vr = typeof a.baro_rate === "number" ? a.baro_rate : (typeof a.geom_rate === "number" ? a.geom_rate : null);
-  return {
-    hex: (a.hex || "").toLowerCase(),
-    callsign: (a.flight || "").trim().toUpperCase(),
-    reg: a.r || "",
-    type: (a.t || "").toUpperCase(),
-    op: a.ownOp || "",
-    cat: a.category || "",
-    flags: Number(a.dbFlags) || 0,
-    lat: a.lat,
-    lon: a.lon,
-    t0: Date.now() - (Number(a.seen_pos) || 0) * 1000, // when this position was true
-    altFt,
-    altM: altFt * FT_TO_M,
-    gs: Number(a.gs) || 0,
-    track: Number(a.track) || 0,
-    vr,
-    squawk: a.squawk || "",
-    emergency: a.emergency && a.emergency !== "none" ? String(a.emergency) : "",
-    country: countryFromHex(a.hex)
-  };
 }
 
 // Point reached by travelling distM metres from (lat, lon) on a bearing.
@@ -146,13 +51,10 @@ function projected(ac, now = Date.now()) {
   return destPoint(ac.lat, ac.lon, ac.track, ac.gs * 0.514444 * dt);
 }
 
-function isInteresting(ac, f) {
-  const reasons = [];
-  if (f.military && ((ac.flags & 1) || MIL_CALLSIGN.test(ac.callsign))) reasons.push("military");
-  if (f.government && (GOV_CALLSIGN.test(ac.callsign) || (ac.flags & 2))) reasons.push("government");
-  if (f.foreign && ac.country && ac.country !== homeCode) reasons.push("foreign");
-  if (f.large && (ac.cat === "A4" || ac.cat === "A5" || BIG_TYPES.has(ac.type))) reasons.push("large");
-  return reasons.length ? reasons : null;
+// Decide whether an aircraft is interesting under the saved settings. Returns reasons or null.
+function judge(ac) {
+  const r = PlanesRules.evaluate(ac, S, homeCode).reasons;
+  return r.length ? r : null;
 }
 
 async function fetchAircraft(lat, lon) {
@@ -163,15 +65,6 @@ async function fetchAircraft(lat, lon) {
   return (data.ac || [])
     .filter(a => typeof a.lat === "number" && typeof a.lon === "number" && a.alt_baro !== "ground")
     .map(normalize);
-}
-
-function currentFilters() {
-  return {
-    military: $("filter-military").checked,
-    government: $("filter-government").checked,
-    foreign: $("filter-foreign").checked,
-    large: $("filter-large").checked
-  };
 }
 
 // ---- Trails: every real position fix we receive is kept, so a track builds up as planes move.
@@ -301,14 +194,13 @@ function boxHtml(ac, dist, elev) {
 function applyFilters() {
   if (userLat == null) return;
   const now = Date.now();
-  const maxDist = parseFloat($("max-distance").value);
-  const minElev = parseFloat($("min-elevation").value);
-  const f = currentFilters();
-  const all = lastAircraft.map(ac => {
+  const maxDist = S.view.maxDistKm;
+  const minElev = S.view.minElevDeg;
+    const all = lastAircraft.map(ac => {
     const pos = projected(ac, now);
     const dist = haversine(userLat, userLon, pos[0], pos[1]);
     const elev = elevationAngle(ac.altM, dist);
-    return { ...ac, dist, elev, reasons: isInteresting(ac, f), inView: dist <= maxDist && elev >= minElev };
+    return { ...ac, dist, elev, reasons: judge(ac), inView: dist <= maxDist && elev >= minElev };
   });
   const interesting = all.filter(a => a.reasons && a.inView).sort((a, b) => a.dist - b.dist);
   const others = all.filter(a => !(a.reasons && a.inView));
@@ -384,7 +276,7 @@ function renderAircraft(interesting, others = []) {
     // Browser notification (only while this tab is open)
     if (typeof Notification !== "undefined" && Notification.permission === "granted") {
       const last = lastAlerted.get(ac.hex);
-      if (!last || now - last > REALERT_MS) {
+      if (!last || now - last > S.alerts.realertMin * 60000) {
         const label = ac.callsign || ac.reg || ac.hex;
         new Notification(`✈ ${label} overhead`, {
           body: `${ac.reasons.join(", ")} · ${ac.dist.toFixed(1)} km · ${ac.elev.toFixed(0)}° elevation`
@@ -499,6 +391,7 @@ function setPlaceNote(text) {
 function setLocation(lat, lon, label = "Current location") {
   userLat = lat;
   userLon = lon;
+  PlanesRules.saveLoc(lat, lon, homeCode);
   if (userMarker) map.removeLayer(userMarker);
   userMarker = L.marker([lat, lon], { icon: L.divIcon({ className: "", html: "📍", iconSize: [24, 24] }) }).addTo(map);
   map.setView([lat, lon], 9);
@@ -569,12 +462,45 @@ $("notify-btn").onclick = async () => {
   $("notify-btn").textContent = perm === "granted" ? "Alerts on" : "Alerts blocked";
 };
 
-// Sliders and checkboxes re-filter instantly; no new download needed.
-$("max-distance").oninput = e => { $("dist-val").textContent = e.target.value; applyFilters(); };
-$("min-elevation").oninput = e => { $("elev-val").textContent = e.target.value; applyFilters(); };
-["filter-military", "filter-government", "filter-foreign", "filter-large"].forEach(id => {
-  $(id).onchange = applyFilters;
-});
+// Quick controls. They edit the same saved settings as settings.html, and re-filter instantly.
+function buildQuickControls() {
+  const box = $("quick-filters");
+  box.innerHTML = "";
+  PlanesRules.RULE_META.forEach(m => {
+    const label = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.dataset.rule = m.key;
+    cb.onchange = () => { S.rules[m.key].on = cb.checked; saveSettings(); };
+    label.append(cb, " " + m.label);
+    box.appendChild(label);
+  });
+}
+function syncQuickControls() {
+  document.querySelectorAll("#quick-filters input").forEach(cb => { cb.checked = !!S.rules[cb.dataset.rule].on; });
+  $("max-distance").value = S.view.maxDistKm;
+  $("min-elevation").value = S.view.minElevDeg;
+  $("dist-val").textContent = S.view.maxDistKm;
+  $("elev-val").textContent = S.view.minElevDeg;
+  const sums = PlanesRules.describe(S);
+  document.querySelectorAll("#quick-filters label").forEach(l => {
+    const k = l.firstChild.dataset.rule;
+    l.title = S.rules[k].on ? "Matches: " + sums[k] : "Off";
+  });
+}
+function saveSettings() {
+  S = PlanesRules.sanitize(S);
+  PlanesRules.save(S);
+  syncQuickControls();
+  applyFilters();
+}
+$("max-distance").oninput = e => { S.view.maxDistKm = Number(e.target.value); saveSettings(); };
+$("min-elevation").oninput = e => { S.view.minElevDeg = Number(e.target.value); saveSettings(); };
+// Edits made on the settings page (even in another tab) apply here straight away.
+window.addEventListener("storage", e => { if (e.key === PlanesRules.KEY) { S = PlanesRules.load(); syncQuickControls(); applyFilters(); } });
+window.addEventListener("pageshow", () => { S = PlanesRules.load(); syncQuickControls(); applyFilters(); });
+buildQuickControls();
+syncQuickControls();
 $("auto-refresh").onchange = scheduleRefresh;
 
 initMap();

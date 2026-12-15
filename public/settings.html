@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settings · Planes · Fairclouds</title>
+  <meta name="description" content="Choose what counts as an interesting aircraft.">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/settings.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✈</text></svg>">
+</head>
+<body class="settings-page">
+  <header>
+    <div class="brand">
+      <span class="logo">✈</span>
+      <div>
+        <h1>Interesting settings</h1>
+        <p class="tagline">Decide what counts as interesting</p>
+      </div>
+    </div>
+    <div class="controls">
+      <span id="save-state" class="save-state" role="status" aria-live="polite"></span>
+      <button id="undo-btn" class="btn" type="button" disabled>Undo</button>
+      <a class="btn primary" href="/">← Back to map</a>
+    </div>
+  </header>
+
+  <a id="live-count" class="live-count" href="#preview">—</a>
+
+  <div id="shared-banner" class="banner" hidden>
+    <span>A shared configuration was opened from a link.</span>
+    <button id="shared-apply" class="btn primary" type="button">Use it</button>
+    <button id="shared-ignore" class="btn" type="button">Ignore</button>
+  </div>
+
+  <main class="settings-main">
+    <div class="settings-col">
+
+      <section class="card">
+        <h2>Start from a preset</h2>
+        <p class="hint">Replaces everything below (your map distance and elevation stay). You can undo.</p>
+        <div id="presets" class="presets"></div>
+      </section>
+
+      <section class="card">
+        <h2>What counts as interesting</h2>
+        <p class="hint">An aircraft is interesting if <b>any</b> rule below matches. Turn a rule off with its switch. Patterns are explained at the bottom.</p>
+
+        <div class="rule" data-rule="military">
+          <div class="rule-head">
+            <label class="switch"><input type="checkbox" data-path="rules.military.on"><span></span></label>
+            <div><h3>Military</h3><div class="sum" data-sum="military"></div></div>
+          </div>
+          <div class="rule-body">
+            <label class="opt"><input type="checkbox" data-path="rules.military.useDb"> Aircraft the community database flags as military</label>
+            <div class="field"><span class="lbl">Also match these callsigns</span>
+              <div class="list" data-list="rules.military.callsigns" data-kind="glob" data-ph="e.g. RCH#*"></div></div>
+          </div>
+        </div>
+
+        <div class="rule" data-rule="government">
+          <div class="rule-head">
+            <label class="switch"><input type="checkbox" data-path="rules.government.on"><span></span></label>
+            <div><h3>Government / notable</h3><div class="sum" data-sum="government"></div></div>
+          </div>
+          <div class="rule-body">
+            <label class="opt"><input type="checkbox" data-path="rules.government.useDb"> Aircraft the database flags as "interesting" (government, VIP, famous)</label>
+            <div class="field"><span class="lbl">Also match these callsigns</span>
+              <div class="list" data-list="rules.government.callsigns" data-kind="glob" data-ph="e.g. NASA#*"></div></div>
+          </div>
+        </div>
+
+        <div class="rule" data-rule="foreign">
+          <div class="rule-head">
+            <label class="switch"><input type="checkbox" data-path="rules.foreign.on"><span></span></label>
+            <div><h3>Foreign</h3><div class="sum" data-sum="foreign"></div></div>
+          </div>
+          <div class="rule-body">
+            <p class="hint">Country comes from the aircraft's registration block, not where the flight is going.</p>
+            <div class="row">
+              <label class="field inline"><span class="lbl">Your home country</span>
+                <select data-path="rules.foreign.home" id="home-select"></select></label>
+              <label class="field inline"><span class="lbl">Match</span>
+                <select data-path="rules.foreign.mode">
+                  <option value="all">Every country except home</option>
+                  <option value="only">Only the countries I list</option>
+                  <option value="except">Foreign, except the countries I list</option>
+                </select></label>
+            </div>
+            <div class="field" id="foreign-countries"><span class="lbl" id="foreign-list-label">Countries</span>
+              <div class="list" data-list="rules.foreign.countries" data-kind="country" data-ph="Type a country or code, e.g. FR"></div></div>
+          </div>
+        </div>
+
+        <div class="rule" data-rule="large">
+          <div class="rule-head">
+            <label class="switch"><input type="checkbox" data-path="rules.large.on"><span></span></label>
+            <div><h3>Large / Heavy</h3><div class="sum" data-sum="large"></div></div>
+          </div>
+          <div class="rule-body">
+            <div class="field"><span class="lbl">Size classes</span>
+              <div class="checks" data-checks="rules.large.categories" data-cats="A3 A4 A5"></div></div>
+            <div class="field"><span class="lbl">Also match these aircraft types (ICAO codes)</span>
+              <div class="list" data-list="rules.large.types" data-kind="type" data-ph="e.g. A388" data-names="types"></div></div>
+          </div>
+        </div>
+
+        <div class="rule" data-rule="emergency">
+          <div class="rule-head">
+            <label class="switch"><input type="checkbox" data-path="rules.emergency.on"><span></span></label>
+            <div><h3>Emergency</h3><div class="sum" data-sum="emergency"></div></div>
+          </div>
+          <div class="rule-body">
+            <label class="opt"><input type="checkbox" data-path="rules.emergency.useField"> Aircraft reporting an emergency status (medical, fuel, hijack...)</label>
+            <div class="field"><span class="lbl">Emergency squawk codes</span>
+              <div class="list" data-list="rules.emergency.squawks" data-kind="squawk" data-ph="4 digits, e.g. 7700"></div></div>
+            <p class="hint">7500 hijack · 7600 radio failure · 7700 general emergency.</p>
+          </div>
+        </div>
+
+        <div class="rule" data-rule="category">
+          <div class="rule-head">
+            <label class="switch"><input type="checkbox" data-path="rules.category.on"><span></span></label>
+            <div><h3>Aircraft class</h3><div class="sum" data-sum="category"></div></div>
+          </div>
+          <div class="rule-body">
+            <p class="hint">Match by what kind of aircraft it is, such as helicopters, gliders, balloons, or drones.</p>
+            <div class="checks" data-checks="rules.category.categories" data-cats="A1 A2 A3 A4 A5 A6 A7 B1 B2 B4 B6"></div>
+          </div>
+        </div>
+
+        <div class="rule" data-rule="watchlist">
+          <div class="rule-head">
+            <label class="switch"><input type="checkbox" data-path="rules.watchlist.on"><span></span></label>
+            <div><h3>Watchlist</h3><div class="sum" data-sum="watchlist"></div></div>
+          </div>
+          <div class="rule-body">
+            <p class="hint">Specific planes or airlines you always want to know about.</p>
+            <div class="field"><span class="lbl">Callsigns or airline codes</span>
+              <div class="list" data-list="rules.watchlist.callsigns" data-kind="glob" data-ph="e.g. UPS*  or  N1KE"></div></div>
+            <div class="field"><span class="lbl">Registrations (tail numbers)</span>
+              <div class="list" data-list="rules.watchlist.regs" data-kind="glob" data-ph="e.g. N628TS"></div></div>
+            <div class="field"><span class="lbl">Aircraft types</span>
+              <div class="list" data-list="rules.watchlist.types" data-kind="type" data-ph="e.g. B52" data-names="types"></div></div>
+            <div class="field"><span class="lbl">Hex codes (24-bit address)</span>
+              <div class="list" data-list="rules.watchlist.hexes" data-kind="hex" data-ph="6 characters, e.g. A1B2C3"></div></div>
+          </div>
+        </div>
+
+        <div class="rule" data-rule="profile">
+          <div class="rule-head">
+            <label class="switch"><input type="checkbox" data-path="rules.profile.on"><span></span></label>
+            <div><h3>Unusual flight</h3><div class="sum" data-sum="profile"></div></div>
+          </div>
+          <div class="rule-body">
+            <p class="hint">Match by how it is flying. Altitudes are in feet, speeds in knots (1 kt = 1.15 mph).</p>
+            <div class="grid3">
+              <label class="opt"><input type="checkbox" data-path="rules.profile.lowOn"> Flying lower than</label>
+              <input type="number" data-path="rules.profile.lowFt" min="100" max="20000" step="100"><span>ft</span>
+              <label class="opt"><input type="checkbox" data-path="rules.profile.fastOn"> Flying faster than</label>
+              <input type="number" data-path="rules.profile.fastKt" min="100" max="1500" step="10"><span>kt</span>
+              <label class="opt"><input type="checkbox" data-path="rules.profile.highOn"> Flying higher than</label>
+              <input type="number" data-path="rules.profile.highFt" min="20000" max="80000" step="1000"><span>ft</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="rule" data-rule="everything">
+          <div class="rule-head">
+            <label class="switch"><input type="checkbox" data-path="rules.everything.on"><span></span></label>
+            <div><h3>Everything</h3><div class="sum" data-sum="everything"></div></div>
+          </div>
+          <div class="rule-body"><p class="hint">Every aircraft in view counts as interesting. Useful for testing or slow skies.</p></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Never show</h2>
+        <p class="hint">Exclusions win over every rule above, so a hidden type never appears even if it is foreign or large.</p>
+        <div class="field"><span class="lbl">Aircraft types</span>
+          <div class="list" data-list="exclude.types" data-kind="type" data-ph="e.g. C172" data-names="types"></div></div>
+        <div class="field"><span class="lbl">Callsigns or airline codes</span>
+          <div class="list" data-list="exclude.callsigns" data-kind="glob" data-ph="e.g. FDX*"></div></div>
+        <div class="field"><span class="lbl">Registrations</span>
+          <div class="list" data-list="exclude.regs" data-kind="glob" data-ph="e.g. N123AB"></div></div>
+        <label class="opt"><input type="checkbox" data-path="exclude.emergencyOverrides"> Always show emergencies, even for excluded aircraft</label>
+      </section>
+
+      <section class="card">
+        <h2>When it counts as in view</h2>
+        <p class="hint">An interesting aircraft only gets a marker and an alert once it is close enough and high enough in the sky. These match the sliders on the map page.</p>
+        <label class="field"><span class="lbl">Max distance: <b id="v-dist"></b> km (<span id="v-dist-mi"></span> mi)</span>
+          <input type="range" data-path="view.maxDistKm" min="5" max="80" step="1"></label>
+        <label class="field"><span class="lbl">Min height above the horizon: <b id="v-elev"></b>°</span>
+          <input type="range" data-path="view.minElevDeg" min="0" max="80" step="1"></label>
+        <p class="hint">Straight up is 90°, a fist held at arm's length is about 10°. A jet at 35,000 ft sits at 20° when it is about 29 km away.</p>
+      </section>
+
+      <section class="card">
+        <h2>Alerts</h2>
+        <label class="field inline"><span class="lbl">Tell me about the same aircraft again after</span>
+          <span><input type="number" data-path="alerts.realertMin" min="1" max="1440" step="5"> minutes</span></label>
+        <p class="hint">Applies to browser notifications. Turn them on from the map page.</p>
+      </section>
+
+      <section class="card">
+        <h2>Test an aircraft</h2>
+        <p class="hint">Enter any aircraft to see whether your rules would flag it.</p>
+        <div class="grid-test">
+          <label>Callsign<input id="t-callsign" placeholder="RCH123" autocomplete="off"></label>
+          <label>Type<input id="t-type" placeholder="C17" autocomplete="off"></label>
+          <label>Registration<input id="t-reg" placeholder="N123AB" autocomplete="off"></label>
+          <label>Hex<input id="t-hex" placeholder="A1B2C3" autocomplete="off"></label>
+          <label>Class<select id="t-cat"></select></label>
+          <label>Country<select id="t-country"></select></label>
+          <label>Altitude (ft)<input id="t-alt" type="number" value="30000"></label>
+          <label>Speed (kt)<input id="t-gs" type="number" value="450"></label>
+          <label>Squawk<input id="t-squawk" placeholder="1200" autocomplete="off"></label>
+          <label class="opt"><input id="t-mil" type="checkbox"> Database: military</label>
+          <label class="opt"><input id="t-int" type="checkbox"> Database: interesting</label>
+        </div>
+        <div id="t-result" class="t-result"></div>
+      </section>
+
+      <section class="card">
+        <h2>Backup and sharing</h2>
+        <p class="hint">Settings live in this browser only. Use a link or file to move them to another device or share them.</p>
+        <div class="btn-row">
+          <button id="copy-link" class="btn" type="button">Copy share link</button>
+          <button id="export-btn" class="btn" type="button">Download file</button>
+          <label class="btn file-btn">Import file<input id="import-file" type="file" accept="application/json,.json" hidden></label>
+          <button id="reset-btn" class="btn danger" type="button">Reset to defaults</button>
+        </div>
+        <div id="io-msg" class="hint" role="status"></div>
+      </section>
+
+      <section class="card">
+        <h2>How patterns work</h2>
+        <ul class="help">
+          <li><code>*</code> matches any text, <code>?</code> any one character, <code>#</code> any one digit. Everything else is literal and case does not matter.</li>
+          <li><code>RCH#*</code> matches RCH followed by a digit and anything after, like RCH123. It will not match a name like RCHARD.</li>
+          <li><code>UPS*</code> matches every UPS flight. <code>N628TS</code> matches exactly that plane.</li>
+          <li>Types are ICAO codes: <code>B744</code> is a 747-400, <code>B74*</code> covers every 747, <code>C17</code> is a C-17.</li>
+          <li>Type your entry and press Enter or comma. Paste several at once, separated by spaces or commas.</li>
+        </ul>
+      </section>
+    </div>
+
+    <aside id="preview" class="preview">
+      <div class="card sticky">
+        <h2>Live preview</h2>
+        <p class="hint">Real aircraft near the place below, judged by the settings on this page.</p>
+        <div class="row">
+          <input id="pv-loc" placeholder="Latitude, longitude" aria-label="Preview location" autocomplete="off">
+          <button id="pv-go" class="btn primary" type="button">Go</button>
+        </div>
+        <div class="btn-row">
+          <button id="pv-saved" class="btn" type="button">Map location</button>
+          <button id="pv-here" class="btn" type="button">My location</button>
+        </div>
+        <label class="opt"><input id="pv-only" type="checkbox"> Show only matches</label>
+        <div id="pv-summary" class="pv-summary">Pick a location to see aircraft.</div>
+        <div id="pv-table" class="pv-table"></div>
+      </div>
+    </aside>
+  </main>
+
+  <footer>Settings are saved in this browser · planes.fairclouds.com</footer>
+
+  <script src="/common.js"></script>
+  <script src="/rules.js"></script>
+  <script src="/settings.js"></script>
+</body>
+</html>

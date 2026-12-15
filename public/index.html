@@ -20,6 +20,7 @@
     </div>
     <div class="controls">
       <button id="locate-btn" class="btn primary">Use my location</button>
+      <a class="btn" href="/settings.html">⚙ Settings</a>
       <button id="notify-btn" class="btn">Enable alerts</button>
       <label class="toggle">
         <input type="checkbox" id="auto-refresh" checked>
@@ -40,18 +41,16 @@
       </section>
       <section class="filters">
         <h2>Interesting filters</h2>
-        <label><input type="checkbox" id="filter-military" checked> Military</label>
-        <label><input type="checkbox" id="filter-government" checked> Government</label>
-        <label><input type="checkbox" id="filter-foreign" checked> Foreign</label>
-        <label><input type="checkbox" id="filter-large" checked> Large / Heavy</label>
+        <div id="quick-filters"></div>
         <div class="slider-group">
           <label>Max distance: <span id="dist-val">25</span> km</label>
           <input type="range" id="max-distance" min="5" max="80" value="25">
         </div>
         <div class="slider-group">
           <label>Min elevation: <span id="elev-val">20</span>°</label>
-          <input type="range" id="min-elevation" min="5" max="60" value="20">
+          <input type="range" id="min-elevation" min="0" max="80" value="20">
         </div>
+        <a class="edit-link" href="/settings.html">⚙ Edit what counts as interesting…</a>
       </section>
 
       <section class="status">
@@ -76,6 +75,8 @@
   </footer>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/common.js"></script>
+  <script src="/rules.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
