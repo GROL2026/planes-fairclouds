@@ -212,6 +212,41 @@ async function refresh() {
   }
 }
 
+function parseCoords(raw) {
+  const s = raw.trim().replace(/°/g, "");
+  const m = s.match(/^\s*(-?\d+(?:\.\d+)?)\s*([ns])?\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*([ew])?\s*$/i);
+  if (!m) return null;
+  let lat = Number(m[1]);
+  let lon = Number(m[3]);
+  if (/s/i.test(m[2] || "")) lat = -Math.abs(lat);
+  if (/n/i.test(m[2] || "")) lat = Math.abs(lat);
+  if (/w/i.test(m[4] || "")) lon = -Math.abs(lon);
+  if (/e/i.test(m[4] || "")) lon = Math.abs(lon);
+  if (Math.abs(lat) > 90 && Math.abs(lon) <= 90) {
+    const swap = lat;
+    lat = lon;
+    lon = swap;
+  }
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { lat, lon };
+}
+
+async function geocodePlace(query) {
+  const url = "https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=" + encodeURIComponent(query);
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Place search failed");
+  const data = await res.json();
+  const hit = data.results && data.results[0];
+  if (!hit) return null;
+  const label = [hit.name, hit.admin1, hit.country].filter(Boolean).join(", ");
+  return { lat: hit.latitude, lon: hit.longitude, label };
+}
+
+function setPlaceNote(text) {
+  const note = $("place-note");
+  if (note) note.textContent = text;
+}
 function setLocation(lat, lon, label = "Current location") {
   userLat = lat;
   userLon = lon;
@@ -223,6 +258,30 @@ function setLocation(lat, lon, label = "Current location") {
   scheduleRefresh();
 }
 
+$("place-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const query = $("place-input").value.trim();
+  if (!query) return;
+  const coords = parseCoords(query);
+  if (coords) {
+    setPlaceNote("");
+    setLocation(coords.lat, coords.lon, "Coordinates");
+    return;
+  }
+  setPlaceNote("Looking up that place…");
+  try {
+    const hit = await geocodePlace(query);
+    if (!hit) {
+      setPlaceNote("No place by that name. Try a city, an airport, or coordinates like 40.64, -73.78.");
+      return;
+    }
+    setPlaceNote(hit.label);
+    setLocation(hit.lat, hit.lon, hit.label);
+  } catch (error) {
+    setPlaceNote(error.message || "Could not look up that place.");
+  }
+};
+
 function scheduleRefresh() {
   if (refreshTimer) clearInterval(refreshTimer);
   if ($("auto-refresh").checked) {
@@ -231,11 +290,14 @@ function scheduleRefresh() {
 }
 
 $("locate-btn").onclick = () => {
-  if (!navigator.geolocation) return alert("Geolocation not supported");
+  if (!navigator.geolocation) {
+    setPlaceNote("This browser has no location. Type a place or coordinates, or click the map.");
+    return;
+  }
   navigator.geolocation.getCurrentPosition(
     pos => setLocation(pos.coords.latitude, pos.coords.longitude),
-    err => alert("Location denied: " + err.message),
-    { enableHighAccuracy: true, timeout: 10000 }
+    () => setPlaceNote("Location was blocked. Type a place or coordinates, or click the map."),
+    { enableHighAccuracy: false, timeout: 10000 }
   );
 };
 
@@ -252,6 +314,10 @@ $("min-elevation").oninput = e => $("elev-val").textContent = e.target.value;
 });
 
 initMap();
+map.on("click", (event) => {
+  setPlaceNote("Map point");
+  setLocation(event.latlng.lat, event.latlng.lng, "Map point");
+});
 // Default view over continental US
 setTimeout(() => {
   if (!userLat) map.setView([39.8, -98.5], 4);

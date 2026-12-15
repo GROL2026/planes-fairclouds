@@ -30,6 +30,14 @@
 
   <main>
     <aside class="sidebar">
+      <section class="place">
+        <h2>Watch point</h2>
+        <form id="place-form" class="place-form">
+          <input id="place-input" type="text" inputmode="text" autocomplete="off" placeholder="City, airport, or 40.64, -73.78" aria-label="Place or coordinates">
+          <button class="btn primary" type="submit">Set</button>
+        </form>
+        <p id="place-note">Or click the map. Location is optional.</p>
+      </section>
       <section class="filters">
         <h2>Interesting filters</h2>
         <label><input type="checkbox" id="filter-military" checked> Military</label>

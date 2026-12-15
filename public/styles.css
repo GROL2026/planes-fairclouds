@@ -58,12 +58,24 @@ main { display: flex; height: calc(100vh - 120px); }
 }
 .map { flex: 1; }
 
-.filters, .status, .alerts-list { background: var(--surface2); border-radius: 8px; padding: 0.9rem; }
-.filters h2, .alerts-list h2 { margin: 0 0 0.75rem; font-size: 1rem; }
+.filters, .status, .alerts-list, .place { background: var(--surface2); border-radius: 8px; padding: 0.9rem; }
+.filters h2, .alerts-list h2, .place h2 { margin: 0 0 0.75rem; font-size: 1rem; }
 .filters label { display: block; margin: 0.4rem 0; font-size: 0.9rem; cursor: pointer; }
 .slider-group { margin-top: 0.75rem; }
 .slider-group label { margin-bottom: 0.3rem; }
 input[type="range"] { width: 100%; }
+.place-form { display: flex; gap: 0.4rem; }
+.place-form input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.9rem;
+}
+.place-note { margin: 0.45rem 0 0; font-size: 0.8rem; color: var(--muted); }
 
 .status { font-size: 0.85rem; color: var(--muted); }
 .status div { margin: 0.25rem 0; }
