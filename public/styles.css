@@ -13,6 +13,7 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; height: 100%; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+body { display: flex; flex-direction: column; }
 
 header {
   display: flex;
@@ -44,7 +45,7 @@ h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
 .btn:hover { filter: brightness(1.1); }
 .toggle { font-size: 0.85rem; color: var(--muted); display: flex; align-items: center; gap: 0.4rem; }
 
-main { display: flex; height: calc(100vh - 120px); }
+main { display: flex; flex: 1; min-height: 0; }
 .sidebar {
   width: 340px;
   min-width: 280px;
@@ -56,7 +57,7 @@ main { display: flex; height: calc(100vh - 120px); }
   flex-direction: column;
   gap: 1.25rem;
 }
-.map { flex: 1; }
+.map { flex: 1; min-height: 300px; }
 
 .filters, .status, .alerts-list, .place { background: var(--surface2); border-radius: 8px; padding: 0.9rem; }
 .filters h2, .alerts-list h2, .place h2 { margin: 0 0 0.75rem; font-size: 1rem; }
@@ -75,7 +76,7 @@ input[type="range"] { width: 100%; }
   padding: 0.5rem 0.7rem;
   font-size: 0.9rem;
 }
-.place-note { margin: 0.45rem 0 0; font-size: 0.8rem; color: var(--muted); }
+#place-note { margin: 0.45rem 0 0; font-size: 0.8rem; color: var(--muted); }
 
 .status { font-size: 0.85rem; color: var(--muted); }
 .status div { margin: 0.25rem 0; }
@@ -89,11 +90,14 @@ input[type="range"] { width: 100%; }
   border-radius: 6px;
   padding: 0.7rem;
   font-size: 0.85rem;
+  cursor: pointer;
 }
+.alert-card .type { color: var(--muted); font-weight: 400; margin-left: 0.3rem; }
 .alert-card .title { font-weight: 600; color: var(--accent); }
 .alert-card .meta { color: var(--muted); font-size: 0.8rem; margin-top: 0.3rem; }
 .alert-card .why { margin-top: 0.4rem; font-size: 0.75rem; }
 .why span { display: inline-block; background: var(--surface2); padding: 0.1rem 0.4rem; border-radius: 4px; margin-right: 0.3rem; }
+.plane-icon { background: none; border: none; color: #0f172a; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
 .empty { color: var(--muted); font-style: italic; text-align: center; padding: 1rem 0; }
 
 footer {
@@ -106,7 +110,8 @@ footer {
 }
 
 @media (max-width: 900px) {
-  main { flex-direction: column; height: auto; }
-  .sidebar { width: 100%; max-height: 40vh; }
-  .map { height: 50vh; }
+  html, body { height: auto; min-height: 100%; }
+  main { flex-direction: column; flex: none; }
+  .sidebar { width: 100%; max-height: 40vh; border-right: none; border-bottom: 1px solid var(--border); }
+  .map { flex: none; height: 55vh; min-height: 320px; }
 }

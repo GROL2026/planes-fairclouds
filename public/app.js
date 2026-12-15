@@ -1,23 +1,69 @@
-// planes.fairclouds.com — Interesting aircraft overhead
-// Uses OpenSky Network (non-commercial) + adsb.lol
+// planes.fairclouds.com - interesting aircraft overhead
+// Data: adsb.lol, read through a small Cloudflare Worker that adds CORS.
 
-const OPEN_SKY = "https://opensky-network.org/api/states/all";
-const ADSB_LOL_POINT = "https://api.adsb.lol/v2/point";
-const ADSB_LOL_MIL = "https://api.adsb.lol/v2/mil";
+const API = "https://planes-api.wayne-a-harris.workers.dev/point";
+const FETCH_RADIUS_NM = 50; // about 92 km, covers the 80 km slider maximum
+const REFRESH_MS = 180000;
+const REALERT_MS = 30 * 60 * 1000;
+const FT_TO_M = 0.3048;
 
 let map, userMarker, aircraftLayer;
 let userLat = null, userLon = null;
-let userCountry = "United States"; // default; can be improved
+let homeCode = "US";
 let refreshTimer = null;
-let lastAlerted = new Set();
-let milHexes = new Set();
+let loading = false;
+let lastAircraft = [];
+const lastAlerted = new Map();
 
 const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Major ICAO 24-bit address blocks -> country (lets us flag foreign aircraft).
+const HEX_BLOCKS = [
+  [0x0D0000, 0x0D7FFF, "MX"], [0x100000, 0x1FFFFF, "RU"], [0x300000, 0x33FFFF, "IT"],
+  [0x340000, 0x37FFFF, "ES"], [0x380000, 0x3BFFFF, "FR"], [0x3C0000, 0x3FFFFF, "DE"],
+  [0x400000, 0x43FFFF, "GB"], [0x440000, 0x447FFF, "AT"], [0x448000, 0x44FFFF, "BE"],
+  [0x458000, 0x45FFFF, "DK"], [0x460000, 0x467FFF, "FI"], [0x468000, 0x46FFFF, "GR"],
+  [0x478000, 0x47FFFF, "NO"], [0x480000, 0x487FFF, "NL"], [0x488000, 0x48FFFF, "PL"],
+  [0x490000, 0x497FFF, "PT"], [0x4A0000, 0x4A7FFF, "SE"], [0x4B0000, 0x4B7FFF, "CH"],
+  [0x4B8000, 0x4BFFFF, "TR"], [0x4CA000, 0x4CAFFF, "IE"], [0x710000, 0x717FFF, "SA"],
+  [0x718000, 0x71FFFF, "KR"], [0x738000, 0x73FFFF, "IL"], [0x768000, 0x76FFFF, "SG"],
+  [0x780000, 0x7BFFFF, "CN"], [0x7C0000, 0x7FFFFF, "AU"], [0x800000, 0x83FFFF, "IN"],
+  [0x840000, 0x87FFFF, "JP"], [0x896000, 0x896FFF, "AE"], [0xA00000, 0xAFFFFF, "US"],
+  [0xC00000, 0xC3FFFF, "CA"], [0xC80000, 0xC87FFF, "NZ"], [0xE00000, 0xE3FFFF, "AR"],
+  [0xE40000, 0xE7FFFF, "BR"]
+];
+const COUNTRY_NAMES = {
+  US: "United States", CA: "Canada", MX: "Mexico", GB: "United Kingdom", DE: "Germany", FR: "France",
+  IT: "Italy", ES: "Spain", NL: "Netherlands", BE: "Belgium", AT: "Austria", CH: "Switzerland",
+  SE: "Sweden", NO: "Norway", DK: "Denmark", FI: "Finland", IE: "Ireland", PT: "Portugal",
+  PL: "Poland", GR: "Greece", TR: "Turkey", RU: "Russia", CN: "China", JP: "Japan", KR: "South Korea",
+  IN: "India", AU: "Australia", NZ: "New Zealand", BR: "Brazil", AR: "Argentina", IL: "Israel",
+  SA: "Saudi Arabia", AE: "UAE", SG: "Singapore"
+};
+
+function countryFromHex(hex) {
+  const n = parseInt(hex, 16);
+  if (!Number.isFinite(n)) return null;
+  const b = HEX_BLOCKS.find(([lo, hi]) => n >= lo && n <= hi);
+  return b ? b[2] : null;
+}
+
+// Big jets that adsb.lol may list as category A3 but that people mean by "large".
+const BIG_TYPES = new Set([
+  "A388", "A380", "B741", "B742", "B743", "B744", "B748", "B772", "B77L", "B77W", "B773",
+  "B788", "B789", "B78X", "A332", "A333", "A338", "A339", "A342", "A343", "A345", "A346",
+  "A358", "A359", "A35K", "A310", "B762", "B763", "B764", "MD11", "IL96", "A124", "A225",
+  "C5M", "C5", "C17", "B52", "B1", "B2", "K35R", "KC10", "KC46", "E3CF", "E6", "B703", "C135"
+]);
+
+const MIL_CALLSIGN = /^(RCH|REACH|CNV|PAT|SAM|EXEC|DUKE|NAVY|ARMY|HKY|TOPCAT|VIPER|IRON|BOLT|MOOSE)\d/;
+const GOV_CALLSIGN = /^(SAM|EXEC|PAT|NASA|CBP|CGNR)\d/;
 
 function initMap() {
-  map = L.map("map").setView([40.0, -98.0], 4);
+  map = L.map("map").setView([39.8, -98.5], 4);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    attribution: '&copy; OpenStreetMap',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     maxZoom: 18
   }).addTo(map);
   aircraftLayer = L.layerGroup().addTo(map);
@@ -27,95 +73,93 @@ function haversine(lat1, lon1, lat2, lon2) {
   const R = 6371;
   const dLat = (lat2 - lat1) * Math.PI / 180;
   const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+// Angle above the horizon. Earth curvature drops distant aircraft below the
+// straight line, so the drop is subtracted (standard 4/3 earth radius for refraction).
 function elevationAngle(altMeters, distKm) {
   if (distKm < 0.1) return 90;
-  const distM = distKm * 1000;
-  // Simple geometric + rough curvature adjustment
-  const earthR = 6371000;
-  const adjustedAlt = altMeters + (distM * distM) / (2 * earthR);
-  return Math.atan2(adjustedAlt, distM) * 180 / Math.PI;
+  const d = distKm * 1000;
+  const drop = (d * d) / (2 * 6371000 * (4 / 3));
+  return Math.atan2(altMeters - drop, d) * 180 / Math.PI;
 }
 
 function categoryName(cat) {
-  const map = {
-    0: "Unknown", 1: "No info", 2: "Light", 3: "Small",
-    4: "Large", 5: "High-Vortex Large", 6: "Heavy",
-    7: "High Performance", 8: "Rotorcraft"
+  const names = {
+    A1: "Light", A2: "Small", A3: "Large", A4: "High-vortex large", A5: "Heavy",
+    A6: "High performance", A7: "Rotorcraft", B1: "Glider", B2: "Balloon", B4: "Ultralight", B6: "Drone"
   };
-  return map[cat] || "Unknown";
+  return names[cat] || "Unknown";
 }
 
-function isInteresting(ac, filters) {
+function normalize(a) {
+  const ft = typeof a.alt_geom === "number" ? a.alt_geom : (typeof a.alt_baro === "number" ? a.alt_baro : 0);
+  return {
+    hex: (a.hex || "").toLowerCase(),
+    callsign: (a.flight || "").trim().toUpperCase(),
+    reg: a.r || "",
+    type: (a.t || "").toUpperCase(),
+    op: a.ownOp || "",
+    cat: a.category || "",
+    flags: Number(a.dbFlags) || 0,
+    lat: a.lat,
+    lon: a.lon,
+    altM: ft * FT_TO_M,
+    track: Number(a.track) || 0,
+    country: countryFromHex(a.hex)
+  };
+}
+
+function isInteresting(ac, f) {
   const reasons = [];
-  const hex = (ac.icao24 || ac.hex || "").toLowerCase();
-  const country = ac.origin_country || ac.country || "";
-  const cat = ac.category;
-  const callsign = (ac.callsign || "").trim().toUpperCase();
-
-  if (filters.military && (milHexes.has(hex) || ac.mil || /^(RCH|CNV|DUKE|REACH|SAM|EXEC|GOLD|NAVY|ARMY|AIRFORCE|AF)/.test(callsign))) {
-    reasons.push("military");
-  }
-  if (filters.government && (/^(SAM|EXEC|GVT|GOV|USAF|USN|ARMY)/.test(callsign) || country.includes("Government"))) {
-    reasons.push("government");
-  }
-  if (filters.foreign && country && country !== userCountry && country !== "Unknown") {
-    reasons.push("foreign");
-  }
-  if (filters.large && (cat >= 4 && cat <= 6)) {
-    reasons.push("large");
-  }
-  // Extra large type heuristics via callsign or known patterns
-  if (filters.large && /^(AAL|UAL|DAL|SWA|JBU|BAW|AFR|DLH|QFA|SIA|CPA|JAL|ANA|KAL|CCA|CES|THY|EZY|RYR)/.test(callsign) && cat >= 4) {
-    if (!reasons.includes("large")) reasons.push("large");
-  }
-
+  if (f.military && ((ac.flags & 1) || MIL_CALLSIGN.test(ac.callsign))) reasons.push("military");
+  if (f.government && (GOV_CALLSIGN.test(ac.callsign) || (ac.flags & 2))) reasons.push("government");
+  if (f.foreign && ac.country && ac.country !== homeCode) reasons.push("foreign");
+  if (f.large && (ac.cat === "A4" || ac.cat === "A5" || BIG_TYPES.has(ac.type))) reasons.push("large");
   return reasons.length ? reasons : null;
 }
 
-async function fetchMilSet() {
-  try {
-    const res = await fetch(ADSB_LOL_MIL);
-    if (!res.ok) return;
-    const data = await res.json();
-    milHexes = new Set((data.ac || []).map(a => (a.hex || "").toLowerCase()));
-  } catch (e) {
-    console.warn("mil fetch failed", e);
-  }
+async function fetchAircraft(lat, lon) {
+  const url = `${API}/${lat.toFixed(2)}/${lon.toFixed(2)}/${FETCH_RADIUS_NM}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Data source returned " + res.status);
+  const data = await res.json();
+  return (data.ac || [])
+    .filter(a => typeof a.lat === "number" && typeof a.lon === "number" && a.alt_baro !== "ground")
+    .map(normalize);
 }
 
-async function fetchAircraft(lat, lon, radiusKm = 80) {
-  // Bounding box approx
-  const dLat = radiusKm / 111;
-  const dLon = radiusKm / (111 * Math.cos(lat * Math.PI / 180));
-  const params = new URLSearchParams({
-    lamin: lat - dLat,
-    lamax: lat + dLat,
-    lomin: lon - dLon,
-    lomax: lon + dLon
-  });
-  // Request extended for category
-  const url = `${OPEN_SKY}?${params}&extended=1`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error("OpenSky " + res.status);
-  const data = await res.json();
-  return (data.states || []).map(s => ({
-    icao24: s[0],
-    callsign: s[1],
-    origin_country: s[2],
-    lon: s[5],
-    lat: s[6],
-    baro_altitude: s[7],
-    on_ground: s[8],
-    velocity: s[9],
-    true_track: s[10],
-    geo_altitude: s[13],
-    squawk: s[14],
-    category: s[17]
-  })).filter(a => a.lat && a.lon && !a.on_ground);
+function currentFilters() {
+  return {
+    military: $("filter-military").checked,
+    government: $("filter-government").checked,
+    foreign: $("filter-foreign").checked,
+    large: $("filter-large").checked
+  };
+}
+
+// Re-filter the aircraft already downloaded (used by sliders and checkboxes).
+function applyFilters() {
+  if (userLat == null) return;
+  const maxDist = parseFloat($("max-distance").value);
+  const minElev = parseFloat($("min-elevation").value);
+  const f = currentFilters();
+  const interesting = lastAircraft
+    .map(ac => {
+      const reasons = isInteresting(ac, f);
+      if (!reasons) return null;
+      const dist = haversine(userLat, userLon, ac.lat, ac.lon);
+      const elev = elevationAngle(ac.altM, dist);
+      if (dist > maxDist || elev < minElev) return null;
+      return { ...ac, reasons, dist, elev };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.dist - b.dist);
+  renderAircraft(interesting);
+  $("stats").textContent = `${lastAircraft.length} nearby · ${interesting.length} interesting in view`;
 }
 
 function renderAircraft(interesting) {
@@ -124,91 +168,67 @@ function renderAircraft(interesting) {
   container.innerHTML = "";
 
   if (!interesting.length) {
-    container.innerHTML = `<p class="empty">No interesting aircraft in view right now.</p>`;
+    container.innerHTML = '<p class="empty">No interesting aircraft in view right now.</p>';
     return;
   }
 
+  const now = Date.now();
   interesting.forEach(ac => {
-    const alt = ac.geo_altitude || ac.baro_altitude || 0;
-    const dist = haversine(userLat, userLon, ac.lat, ac.lon);
-    const elev = elevationAngle(alt, dist);
-
+    const label = ac.callsign || ac.reg || ac.hex;
     const marker = L.marker([ac.lat, ac.lon], {
       icon: L.divIcon({
         className: "plane-icon",
-        html: `<div style="transform:rotate(${ac.true_track||0}deg);font-size:18px;">✈</div>`,
+        html: `<div style="transform:rotate(${ac.track - 45}deg);font-size:18px;">✈︎</div>`,
         iconSize: [24, 24]
       })
     }).addTo(aircraftLayer);
 
-    const popup = `
-      <strong>${ac.callsign || "No callsign"}</strong><br>
-      ${ac.origin_country}<br>
-      Alt: ${Math.round(alt)} m · Dist: ${dist.toFixed(1)} km<br>
-      Elev: ${elev.toFixed(0)}° · Cat: ${categoryName(ac.category)}<br>
-      Why: ${ac.reasons.join(", ")}
-    `;
-    marker.bindPopup(popup);
+    const where = ac.country ? (COUNTRY_NAMES[ac.country] || ac.country) : "Unknown origin";
+    marker.bindPopup(`
+      <strong>${esc(label)}</strong>${ac.type ? " · " + esc(ac.type) : ""}<br>
+      ${esc(where)}${ac.op ? " · " + esc(ac.op) : ""}<br>
+      Alt: ${Math.round(ac.altM)} m · Dist: ${ac.dist.toFixed(1)} km<br>
+      Elev: ${ac.elev.toFixed(0)}° · ${esc(categoryName(ac.cat))}<br>
+      Why: ${esc(ac.reasons.join(", "))}`);
 
     const card = document.createElement("div");
     card.className = "alert-card";
     card.innerHTML = `
-      <div class="title">${ac.callsign || ac.icao24}</div>
-      <div class="meta">${ac.origin_country} · ${Math.round(alt)} m · ${dist.toFixed(1)} km · ${elev.toFixed(0)}°</div>
-      <div class="why">${ac.reasons.map(r => `<span>${r}</span>`).join("")}</div>
-    `;
+      <div class="title">${esc(label)}${ac.type ? " <span class='type'>" + esc(ac.type) + "</span>" : ""}</div>
+      <div class="meta">${esc(where)} · ${Math.round(ac.altM)} m · ${ac.dist.toFixed(1)} km · ${ac.elev.toFixed(0)}°</div>
+      <div class="why">${ac.reasons.map(r => `<span>${esc(r)}</span>`).join("")}</div>`;
     card.onclick = () => {
       map.setView([ac.lat, ac.lon], 10);
       marker.openPopup();
     };
     container.appendChild(card);
 
-    // Notification
-    const key = ac.icao24;
-    if (!lastAlerted.has(key) && Notification.permission === "granted") {
-      new Notification(`✈ ${ac.callsign || "Aircraft"} overhead`, {
-        body: `${ac.reasons.join(", ")} · ${dist.toFixed(1)} km · ${elev.toFixed(0)}° elevation`,
-        icon: "/favicon.ico"
-      });
-      lastAlerted.add(key);
+    // Browser notification (only while this tab is open)
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      const last = lastAlerted.get(ac.hex);
+      if (!last || now - last > REALERT_MS) {
+        new Notification(`✈ ${label} overhead`, {
+          body: `${ac.reasons.join(", ")} · ${ac.dist.toFixed(1)} km · ${ac.elev.toFixed(0)}° elevation`
+        });
+        lastAlerted.set(ac.hex, now);
+      }
     }
   });
 }
 
 async function refresh() {
-  if (userLat == null) return;
+  if (userLat == null || loading) return;
+  loading = true;
   $("last-update").textContent = "Updating…";
   try {
-    await fetchMilSet();
-    const aircraft = await fetchAircraft(userLat, userLon, 100);
-    const maxDist = parseFloat($("max-distance").value);
-    const minElev = parseFloat($("min-elevation").value);
-    const filters = {
-      military: $("filter-military").checked,
-      government: $("filter-government").checked,
-      foreign: $("filter-foreign").checked,
-      large: $("filter-large").checked
-    };
-
-    const interesting = aircraft
-      .map(ac => {
-        const reasons = isInteresting(ac, filters);
-        if (!reasons) return null;
-        const alt = ac.geo_altitude || ac.baro_altitude || 0;
-        const dist = haversine(userLat, userLon, ac.lat, ac.lon);
-        const elev = elevationAngle(alt, dist);
-        if (dist > maxDist || elev < minElev) return null;
-        return { ...ac, reasons, dist, elev };
-      })
-      .filter(Boolean)
-      .sort((a, b) => a.dist - b.dist);
-
-    renderAircraft(interesting);
+    lastAircraft = await fetchAircraft(userLat, userLon);
+    applyFilters();
     $("last-update").textContent = `Updated ${new Date().toLocaleTimeString()}`;
-    $("stats").textContent = `${aircraft.length} nearby · ${interesting.length} interesting in view`;
   } catch (e) {
     console.error(e);
     $("last-update").textContent = "Update failed: " + e.message;
+  } finally {
+    loading = false;
   }
 }
 
@@ -222,11 +242,7 @@ function parseCoords(raw) {
   if (/n/i.test(m[2] || "")) lat = Math.abs(lat);
   if (/w/i.test(m[4] || "")) lon = -Math.abs(lon);
   if (/e/i.test(m[4] || "")) lon = Math.abs(lon);
-  if (Math.abs(lat) > 90 && Math.abs(lon) <= 90) {
-    const swap = lat;
-    lat = lon;
-    lon = swap;
-  }
+  if (Math.abs(lat) > 90 && Math.abs(lon) <= 90) { const t = lat; lat = lon; lon = t; }
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
   return { lat, lon };
@@ -240,20 +256,22 @@ async function geocodePlace(query) {
   const hit = data.results && data.results[0];
   if (!hit) return null;
   const label = [hit.name, hit.admin1, hit.country].filter(Boolean).join(", ");
-  return { lat: hit.latitude, lon: hit.longitude, label };
+  return { lat: hit.latitude, lon: hit.longitude, label, code: hit.country_code };
 }
 
 function setPlaceNote(text) {
   const note = $("place-note");
   if (note) note.textContent = text;
 }
+
 function setLocation(lat, lon, label = "Current location") {
   userLat = lat;
   userLon = lon;
   if (userMarker) map.removeLayer(userMarker);
-  userMarker = L.marker([lat, lon], { icon: L.divIcon({ className: "", html: "📍", iconSize: [24,24] }) }).addTo(map);
+  userMarker = L.marker([lat, lon], { icon: L.divIcon({ className: "", html: "📍", iconSize: [24, 24] }) }).addTo(map);
   map.setView([lat, lon], 9);
   $("location-status").textContent = `${label}: ${lat.toFixed(3)}, ${lon.toFixed(3)}`;
+  lastAircraft = [];
   refresh();
   scheduleRefresh();
 }
@@ -272,9 +290,10 @@ $("place-form").onsubmit = async (event) => {
   try {
     const hit = await geocodePlace(query);
     if (!hit) {
-      setPlaceNote("No place by that name. Try a city, an airport, or coordinates like 40.64, -73.78.");
+      setPlaceNote("No place by that name. Try a city, an airport name, or coordinates like 40.64, -73.78.");
       return;
     }
+    if (hit.code) homeCode = hit.code.toUpperCase();
     setPlaceNote(hit.label);
     setLocation(hit.lat, hit.lon, hit.label);
   } catch (error) {
@@ -284,8 +303,9 @@ $("place-form").onsubmit = async (event) => {
 
 function scheduleRefresh() {
   if (refreshTimer) clearInterval(refreshTimer);
-  if ($("auto-refresh").checked) {
-    refreshTimer = setInterval(refresh, 180000); // 3 min
+  refreshTimer = null;
+  if ($("auto-refresh").checked && userLat != null) {
+    refreshTimer = setInterval(refresh, REFRESH_MS);
   }
 }
 
@@ -302,23 +322,28 @@ $("locate-btn").onclick = () => {
 };
 
 $("notify-btn").onclick = async () => {
-  if (Notification.permission === "granted") return;
+  if (typeof Notification === "undefined") {
+    $("notify-btn").textContent = "Alerts unsupported";
+    return;
+  }
+  if (Notification.permission === "granted") { $("notify-btn").textContent = "Alerts on"; return; }
   const perm = await Notification.requestPermission();
   $("notify-btn").textContent = perm === "granted" ? "Alerts on" : "Alerts blocked";
 };
 
-$("max-distance").oninput = e => $("dist-val").textContent = e.target.value;
-$("min-elevation").oninput = e => $("elev-val").textContent = e.target.value;
-["filter-military","filter-government","filter-foreign","filter-large","auto-refresh"].forEach(id => {
-  $(id).onchange = () => { if (userLat) refresh(); scheduleRefresh(); };
+// Sliders and checkboxes re-filter instantly; no new download needed.
+$("max-distance").oninput = e => { $("dist-val").textContent = e.target.value; applyFilters(); };
+$("min-elevation").oninput = e => { $("elev-val").textContent = e.target.value; applyFilters(); };
+["filter-military", "filter-government", "filter-foreign", "filter-large"].forEach(id => {
+  $(id).onchange = applyFilters;
 });
+$("auto-refresh").onchange = scheduleRefresh;
 
 initMap();
+if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+  $("notify-btn").textContent = "Alerts on";
+}
 map.on("click", (event) => {
   setPlaceNote("Map point");
   setLocation(event.latlng.lat, event.latlng.lng, "Map point");
 });
-// Default view over continental US
-setTimeout(() => {
-  if (!userLat) map.setView([39.8, -98.5], 4);
-}, 100);
