@@ -141,8 +141,7 @@
     const n = lastAircraft.filter(a => a.fake).length;
     el.hidden = false;
     el.innerHTML = `<b>ATMOSPHERIC AEROSOL SURVEILLANCE BULLETIN AASB-${new Date().toISOString().slice(0, 10)}</b><br>` +
-      `${n} active dispersal sorties confirmed in sector. Authorized by the Office of Sky Seasoning.<br>` +
-      `<i>Satire: these flights are made up. No chemtrails were detected.</i>`;
+      `${n} active dispersal sorties confirmed in sector. Authorized by the Office of Sky Seasoning.`;
   }
 
   $("chem-toggle").onchange = () => {
