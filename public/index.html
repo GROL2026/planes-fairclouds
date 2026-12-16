@@ -42,6 +42,10 @@
       <section class="filters">
         <h2>Interesting filters</h2>
         <div id="quick-filters"></div>
+        <div id="santa">
+          <label title="Just for fun. Seasonal Santa sleigh sightings, about one every 10-15 minutes, the same for everyone."><input type="checkbox" id="santa-toggle"> 🎅 Santa Tracker</label>
+          <div id="santa-panel" hidden></div>
+        </div>
         <div id="chem">
           <label title="A joke filter. Invents 5-9 fake flights. Satire only."><input type="checkbox" id="chem-toggle"> ☁ Chem Trails Detected</label>
           <p id="chem-note" hidden style="margin:0.3rem 0 0;padding-left:0.6rem;border-left:3px solid #fbbf24;font-size:0.75rem;color:var(--muted)"></p>
@@ -83,5 +87,6 @@
   <script src="/rules.js"></script>
   <script src="/app.js"></script>
   <script src="/chem.js"></script>
+  <script src="/santa.js"></script>
 </body>
 </html>
